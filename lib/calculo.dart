@@ -33,6 +33,7 @@ final _derivadaLatex =
     _lib.lookupFunction<_TxtC, _TxtDart>('calc_derivada_latex');
 final _definicion = _lib.lookupFunction<_DefC, _DefDart>('calc_definicion');
 final _limite = _lib.lookupFunction<_LimC, _LimDart>('calc_limite');
+final _limitePasos = _lib.lookupFunction<_DefC, _DefDart>('calc_limite_pasos');
 final _evaluar = _lib.lookupFunction<_EvalC, _EvalDart>('calc_evaluar');
 final _error = _lib.lookupFunction<Pointer<Utf8> Function(),
     Pointer<Utf8> Function()>('calc_error');
