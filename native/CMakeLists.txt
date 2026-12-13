@@ -17,7 +17,7 @@ set(FUENTES
     src/Latex.cpp
     src/Limites.cpp
     src/LimitePasos.cpp
-)
+    src/Trigonometria.cpp
 )
 
 add_library(calculo SHARED ${FUENTES} src/api_c.cpp)
