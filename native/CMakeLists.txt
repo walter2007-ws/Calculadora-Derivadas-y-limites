@@ -16,6 +16,8 @@ set(FUENTES
     src/DerivadaPasos.cpp
     src/Latex.cpp
     src/Limites.cpp
+    src/LimitePasos.cpp
+)
 )
 
 add_library(calculo SHARED ${FUENTES} src/api_c.cpp)
