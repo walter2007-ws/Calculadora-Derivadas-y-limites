@@ -1,6 +1,6 @@
-// src/Simplificador.cpp
 #include "../include/Simplificador.h"
 #include "../include/Evaluador.h"
+#include "../include/Trigonometria.h"
 #include <cmath>
 
 namespace calculo {
@@ -67,7 +67,8 @@ namespace calculo {
                 break;
         }
 
-        return nuevo;
+        // Identidades trigonométricas (devuelve `nuevo` si ninguna aplica)
+        return simplificarTrig(nuevo);
     }
 
-} 
+}

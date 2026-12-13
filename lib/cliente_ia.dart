@@ -2,17 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
-/// Ejercicio leido de una imagen.
 class EjercicioIA {
   EjercicioIA({required this.tipo, required this.expresion, this.x0});
 
-  /// derivada | limite | dominio | rango
   final String tipo;
-
-  /// Funcion en texto plano, lista para tu parser (ej. "(3*x^2-5*x+2)/(7*x^2+1)").
   final String expresion;
-
-  /// Solo para limites. Puede ser double.infinity o double.negativeInfinity.
   final double? x0;
 
   @override
@@ -26,7 +20,6 @@ class ClienteIA {
     this.modelo = 'gemini-3.5-flash-lite',
   });
 
-  // Si usas tu propio backend, pasa aqui su URL y deja apiKey vacia.
   final String? url;
   final String? apiKey;
   final String modelo;
@@ -34,27 +27,29 @@ class ClienteIA {
   static const _tiposValidos = {'derivada', 'limite', 'dominio', 'rango'};
 
   static const _prompt = '''
-Eres un OCR matematico. Analiza el ejercicio de la imagen y responde SOLO con un JSON, sin texto extra:
+Eres un OCR matematico. Analiza la imagen y responde SOLO con un JSON, sin texto extra:
 {"tipo": "derivada" | "limite" | "dominio" | "rango" | "no_valido",
  "expresion": "...",
  "x0": "..."}
 - "expresion": la funcion en una linea, usando solo: x, numeros, + - * / ^ ( ),
   sin cos tan cot asin acos atan acot ln log exp sqrt abs, pi, e.
   Escribe la multiplicacion explicita con * y las raices como sqrt(...).
+  Las fracciones se escriben con / y con parentesis en numerador y denominador, por ejemplo (1+sin(x))/(1-sin(x)).
   Sin LaTeX, sin "f(x)=", sin simbolos como ² o √.
+- "tipo": si la imagen muestra solo una funcion o expresion, sin ningun enunciado, usa "derivada".
+  Usa "limite" solo si se ve un lim con la flecha hacia un valor.
+  Usa "no_valido" solo si no hay ninguna funcion legible.
 - "x0": solo para limites: un numero, "inf" o "-inf". Si no aplica, "".
-- Si la imagen no contiene un ejercicio legible o usa algo fuera de esta lista, responde {"tipo":"no_valido","expresion":"","x0":""}.
-Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
+Ejemplo 1: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
+Ejemplo 2 (solo se ve la funcion): {"tipo":"derivada","expresion":"ln((1+sin(x))/(1-sin(x)))","x0":""}
 ''';
 
-  /// Lee el ejercicio completo (tipo, expresion y, si es limite, hacia donde tiende x).
   Future<EjercicioIA> leerEjercicio(
     Uint8List bytes, {
     String mediaType = 'image/jpeg',
   }) async {
     final texto = await _pedirTexto(bytes, mediaType);
 
-    // Por si la IA envuelve el JSON en ```json ... ```
     final inicio = texto.indexOf('{');
     final fin = texto.lastIndexOf('}');
     if (inicio == -1 || fin <= inicio) {
@@ -71,13 +66,13 @@ Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
       throw Exception('La IA no devolvio un JSON valido');
     }
 
-    final tipo = (json['tipo'] ?? '').toString().trim().toLowerCase();
+    var tipo = (json['tipo'] ?? '').toString().trim().toLowerCase();
     final expresion = (json['expresion'] ?? '').toString().trim();
-    if (tipo == 'no_valido' || expresion.isEmpty) {
-      throw Exception('No se pudo leer un ejercicio en la imagen');
+    if (expresion.isEmpty) {
+      throw Exception('No se pudo leer una funcion en la imagen');
     }
     if (!_tiposValidos.contains(tipo)) {
-      throw Exception('Tipo de ejercicio no reconocido: $tipo');
+      tipo = 'derivada';
     }
 
     final x0 = _parsearX0(json['x0']);
@@ -88,7 +83,6 @@ Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
     return EjercicioIA(tipo: tipo, expresion: expresion, x0: x0);
   }
 
-  /// Compatibilidad con tu codigo actual: devuelve solo la expresion.
   Future<String> imagenAExpresion(
     Uint8List bytes, {
     String mediaType = 'image/jpeg',
@@ -110,7 +104,6 @@ Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
     return double.tryParse(s);
   }
 
-  /// Envia la imagen y devuelve el texto crudo de la respuesta.
   Future<String> _pedirTexto(Uint8List bytes, String mediaType) async {
     final clave = apiKey ?? '';
     final usaGoogle = url == null;
@@ -147,15 +140,13 @@ Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
                         'data': base64Encode(bytes),
                       }
                     },
-                    {'text': 'Lee el ejercicio.'},
+                    {'text': 'Lee la funcion o el ejercicio.'},
                   ],
                 }
               ],
               'generationConfig': {
                 'temperature': 0,
                 'responseMimeType': 'application/json',
-                // margen amplio: los modelos con "razonamiento" gastan tokens
-                // internos y con un limite bajo pueden devolver texto vacio
                 'maxOutputTokens': 2000,
               },
             }),
@@ -186,7 +177,6 @@ Ejemplo: {"tipo":"limite","expresion":"(3*x^2-5*x+2)/(7*x^2+1)","x0":"-inf"}
           'Error del servidor (${resp.statusCode})${msg != null ? ': $msg' : ''}');
     }
 
-    // Extraer el texto de candidates[0].content.parts[*].text
     var texto = '';
     final candidatos = data is Map ? data['candidates'] : null;
     if (candidatos is List && candidatos.isNotEmpty) {
