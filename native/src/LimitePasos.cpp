@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -9,7 +10,7 @@
 namespace calculo {
 namespace {
 
-using Poly = std::vector<double>;   // Poly[k] = coeficiente de x^k
+using Poly = std::vector<double>;
 
 void recortar(Poly& p) {
     while (p.size() > 1 && std::fabs(p.back()) < 1e-12) p.pop_back();
@@ -22,16 +23,17 @@ Poly multiplicar(const Poly& a, const Poly& b) {
     return r;
 }
 
-// Convierte el árbol en polinomio. false si no es un polinomio.
 bool aPoly(const NodoPtr& n, Poly& out) {
     if (!n) return false;
     switch (n->tipo) {
         case TipoNodo::Numero:   out = {n->valor}; return true;
         case TipoNodo::Variable: out = {0.0, 1.0}; return true;
         case TipoNodo::Negativo: {
-            Poly a; if (!aPoly(n->izq, a)) return false;
+            Poly a;
+            if (!aPoly(n->izq, a)) return false;
             for (double& c : a) c = -c;
-            out = a; return true;
+            out = a;
+            return true;
         }
         case TipoNodo::Suma:
         case TipoNodo::Resta: {
@@ -46,26 +48,32 @@ bool aPoly(const NodoPtr& n, Poly& out) {
         case TipoNodo::Multiplicacion: {
             Poly a, b;
             if (!aPoly(n->izq, a) || !aPoly(n->der, b)) return false;
-            out = multiplicar(a, b); return true;
+            out = multiplicar(a, b);
+            return true;
         }
-        case TipoNodo::Division: {   // solo división entre constante
+        case TipoNodo::Division: {
             Poly a, b;
             if (!aPoly(n->izq, a) || !aPoly(n->der, b)) return false;
             recortar(b);
             if (b.size() != 1 || std::fabs(b[0]) < 1e-12) return false;
             for (double& c : a) c /= b[0];
-            out = a; return true;
+            out = a;
+            return true;
         }
         case TipoNodo::Potencia: {
             if (!n->der || n->der->tipo != TipoNodo::Numero) return false;
             const double k = n->der->valor;
             if (k < 0 || k > 30 || std::fabs(k - std::round(k)) > 1e-12) return false;
-            Poly base; if (!aPoly(n->izq, base)) return false;
+            Poly base;
+            if (!aPoly(n->izq, base)) return false;
             Poly r = {1.0};
-            for (int i = 0; i < static_cast<int>(std::round(k)); ++i) r = multiplicar(r, base);
-            out = r; return true;
+            const int e = static_cast<int>(std::round(k));
+            for (int i = 0; i < e; ++i) r = multiplicar(r, base);
+            out = r;
+            return true;
         }
-        default: return false;
+        default:
+            return false;
     }
 }
 
@@ -83,26 +91,27 @@ std::string xpow(int k) {
     return "x^{" + std::to_string(k) + "}";
 }
 
-std::string cuerpo(double a, int k) {   // a = |coeficiente|
+std::string cuerpo(double a, int k) {
     if (k == 0) return numS(a);
     if (std::fabs(a - 1.0) < 1e-12) return xpow(k);
     return numS(a) + xpow(k);
 }
 
 long long mcd(long long a, long long b) {
-    a = std::llabs(a); b = std::llabs(b);
+    a = std::llabs(a);
+    b = std::llabs(b);
     while (b) { long long t = a % b; a = b; b = t; }
     return a == 0 ? 1 : a;
 }
 
-// a/b como fracción reducida en LaTeX (entera si es posible)
 std::string fracTex(double a, double b) {
     const double ra = std::round(a), rb = std::round(b);
     if (std::fabs(a - ra) < 1e-9 && std::fabs(b - rb) < 1e-9 && rb != 0) {
         long long ia = static_cast<long long>(ra), ib = static_cast<long long>(rb);
         if (ib < 0) { ia = -ia; ib = -ib; }
         const long long g = mcd(ia, ib);
-        ia /= g; ib /= g;
+        ia /= g;
+        ib /= g;
         if (ib == 1) return std::to_string(ia);
         return std::string(ia < 0 ? "-" : "") + "\\frac{" +
                std::to_string(std::llabs(ia)) + "}{" + std::to_string(ib) + "}";
@@ -116,15 +125,14 @@ std::string unir(const std::vector<T>& v) {
     if (v.empty()) return "0";
     std::string r;
     for (size_t i = 0; i < v.size(); ++i) {
-        if (i == 0) r += (v[i].neg ? "-" : "") + v[i].s;
-        else        r += (v[i].neg ? " - " : " + ") + v[i].s;
+        if (i == 0) r += std::string(v[i].neg ? "-" : "") + v[i].s;
+        else        r += std::string(v[i].neg ? " - " : " + ") + v[i].s;
     }
     return r;
 }
 
 enum class Forma { Original, Dividido, Sustituido };
 
-// Escribe el polinomio p. m = potencia entre la que se divide.
 std::string escribir(const Poly& p, int m, Forma forma) {
     std::vector<T> ts;
     for (int k = static_cast<int>(p.size()) - 1; k >= 0; --k) {
@@ -152,26 +160,29 @@ void linea(std::ostringstream& ss, int nivel, const char* tipo,
     ss << nivel << '\t' << tipo << '\t' << texto << '\t' << latex << '\n';
 }
 
-} // namespace
+}
 
 std::string limiteInfinitoPasos(const NodoPtr& f, int s) {
     if (!f || f->tipo != TipoNodo::Division) return "";
 
     Poly P, Q;
     if (!aPoly(f->izq, P) || !aPoly(f->der, Q)) return "";
-    recortar(P); recortar(Q);
+    recortar(P);
+    recortar(Q);
 
-    const int n = static_cast<int>(P.size()) - 1;   // grado del numerador
-    const int m = static_cast<int>(Q.size()) - 1;   // grado del denominador
+    const int n = static_cast<int>(P.size()) - 1;
+    const int m = static_cast<int>(Q.size()) - 1;
     if (m < 1) return "";
     if (n == 0 && std::fabs(P[0]) < 1e-12) return "";
     if (std::fabs(Q[m]) < 1e-12) return "";
 
-    const std::string lim = std::string("\\lim_{x\\to ") + (s > 0 ? "+\\infty" : "-\\infty") + "}";
+    const std::string lim =
+        std::string("\\lim_{x\\to ") + std::string(s > 0 ? "+\\infty" : "-\\infty") + "}";
     const std::string N0 = escribir(P, m, Forma::Original);
     const std::string D0 = escribir(Q, m, Forma::Original);
     const std::string N1 = escribir(P, m, Forma::Dividido);
     const std::string D1 = escribir(Q, m, Forma::Dividido);
+    const std::string potM = (m == 1) ? std::string("x") : "x^" + std::to_string(m);
 
     std::ostringstream ss;
 
@@ -179,8 +190,8 @@ std::string limiteInfinitoPasos(const NodoPtr& f, int s) {
           lim + "\\frac{" + N0 + "}{" + D0 + "}");
 
     linea(ss, 0, "regla",
-          "Dividimos numerador y denominador entre " + std::string(m == 1 ? "x" : "x^" + std::to_string(m)) +
-          " (la mayor potencia del denominador)",
+          "Dividimos numerador y denominador entre " + potM +
+              " (la mayor potencia del denominador)",
           lim + "\\frac{\\frac{" + N0 + "}{" + xpow(m) + "}}{\\frac{" + D0 + "}{" + xpow(m) + "}}");
 
     linea(ss, 0, "paso", "Simplificamos cada término",
@@ -192,14 +203,14 @@ std::string limiteInfinitoPasos(const NodoPtr& f, int s) {
 
         linea(ss, 0, "paso", "Sustituimos los términos que tienden a 0",
               "\\frac{" + escribir(P, m, Forma::Sustituido) + "}{" +
-              escribir(Q, m, Forma::Sustituido) + "}");
+                  escribir(Q, m, Forma::Sustituido) + "}");
 
-        const std::string valor = (n < m) ? "0" : fracTex(P[n], Q[m]);
+        const std::string valor = (n < m) ? std::string("0") : fracTex(P[n], Q[m]);
         linea(ss, 0, "final", "Resultado", valor);
     } else {
         linea(ss, 0, "regla", "Comparamos los grados",
               "\\operatorname{gr}(N) = " + std::to_string(n) + " > " + std::to_string(m) +
-              " = \\operatorname{gr}(D)");
+                  " = \\operatorname{gr}(D)");
 
         linea(ss, 0, "paso", "Domina el cociente de los términos de mayor grado",
               lim + "\\left(" + fracTex(P[n], Q[m]) + "\\right)" + xpow(n - m));
@@ -211,4 +222,4 @@ std::string limiteInfinitoPasos(const NodoPtr& f, int s) {
     return ss.str();
 }
 
-} // namespace calculo
+}

@@ -49,8 +49,6 @@ API char* calc_definicion(const char* expr, double x0) {
     }
 }
 
-// Limite de f(x) cuando x -> a.
-// lado: -1 = izquierda, 0 = ambos lados, 1 = derecha (se ignora si a es +-inf).
 API char* calc_limite(const char* expr, double a, int lado) {
     try {
         g_error.clear();
@@ -86,7 +84,6 @@ API char* calc_pasos(const char* expr) {
     }
 }
 
-// La funcion tal como se escribio, en LaTeX (para la vista previa en vivo).
 API char* calc_latex(const char* expr) {
     try {
         g_error.clear();
@@ -97,7 +94,6 @@ API char* calc_latex(const char* expr) {
     }
 }
 
-// La derivada simplificada, en LaTeX.
 API char* calc_derivada_latex(const char* expr) {
     try {
         g_error.clear();
