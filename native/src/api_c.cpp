@@ -5,6 +5,7 @@
 #include "../include/DerivadaPasos.h"
 #include "../include/Latex.h"
 #include "../include/Limites.h"
+#include "../include/LimitePasos.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -57,6 +58,18 @@ API char* calc_limite(const char* expr, double a, int lado) {
                      : lado > 0 ? Lado::Derecho
                                 : Lado::Ambos;
         return copiar(formatearLimite(calcularLimite(parsearTexto(expr), a, l)));
+    } catch (const std::exception& e) {
+        g_error = e.what();
+        return nullptr;
+    }
+}
+
+API char* calc_limite_pasos(const char* expr, double a) {
+    try {
+        g_error.clear();
+        std::string s;
+        if (std::isinf(a)) s = limiteInfinitoPasos(parsearTexto(expr), a > 0 ? 1 : -1);
+        return copiar(s);
     } catch (const std::exception& e) {
         g_error = e.what();
         return nullptr;
