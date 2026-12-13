@@ -51,6 +51,15 @@ class Calculo {
     }
   }
 
+  static String limitePasos(String expr, double a) {
+    final p = expr.toNativeUtf8();
+    try {
+      return _leer(_limitePasos(p, a));
+    } finally {
+      calloc.free(p);
+    }
+  }
+  
   static String _texto(Pointer<Utf8> Function(Pointer<Utf8>) fn, String expr) {
     final p = expr.toNativeUtf8();
     try {
