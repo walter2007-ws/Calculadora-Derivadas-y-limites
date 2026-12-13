@@ -119,6 +119,51 @@ String _bonito(String s) {
   return t.replaceAll('*', '·');
 }
 
+String? _fraccionTex(double v) {
+  if (v.isNaN || v.isInfinite) return null;
+  if (v == v.roundToDouble()) return v.toInt().toString();
+  final neg = v < 0;
+  final x = v.abs();
+  var h0 = 0, h1 = 1, k0 = 1, k1 = 0;
+  var y = x;
+  for (var i = 0; i < 12; i++) {
+    final a = y.floor();
+    final h2 = a * h1 + h0, k2 = a * k1 + k0;
+    h0 = h1; h1 = h2; k0 = k1; k1 = k2;
+    if ((x - h1 / k1).abs() < 1e-5 * (1 + x)) break;
+    final f = y - a;
+    if (f < 1e-12) break;
+    y = 1 / f;
+  }
+  if (k1 > 1000 || (x - h1 / k1).abs() > 1e-5 * (1 + x)) return null;
+  if (k1 == 1) return '${neg ? '-' : ''}$h1';
+  return '${neg ? '-' : ''}\\frac{$h1}{$k1}';
+}
+
+String _texLimite(String veredicto) {
+  final s = veredicto.replaceFirst('L = ', '').trim();
+  if (s == '+∞') return r'+\infty';
+  if (s == '-∞') return r'-\infty';
+  final v = double.tryParse(s);
+  return (v == null ? null : _fraccionTex(v)) ?? s;
+}
+
+/// Resultado encerrado en un recuadro rojo, como en el cuaderno.
+Widget _cajaLimite(String tex,
+    {required Color borde, required Color fondo, required Color texto}) {
+  return Align(
+    alignment: Alignment.centerLeft,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      decoration: BoxDecoration(
+        color: fondo,
+        border: Border.all(color: borde, width: 2.5),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: _Formula(tex, tam: 32, color: texto, alterno: tex),
+    ),
+  );
+}
 /// Decoración común de los campos de texto.
 InputDecoration _decoracion({
   required String etiqueta,
@@ -374,7 +419,8 @@ class _PantallaState extends State<Pantalla> {
             throw CalculoException(
                 'El valor de "x tiende a" no es válido. Usa un número, inf o -inf.');
           }
-          r = Calculo.limite(expr, a, _lado);
+          final pasosLim = a.isInfinite ? Calculo.limitePasos(expr, a) : '';
+          r = pasosLim.isNotEmpty ? pasosLim : Calculo.limite(expr, a, _lado);
       }
 
       // LaTeX de la entrada y de la derivada (si falla, se usa texto plano)
@@ -935,6 +981,8 @@ class _TarjetaResultado extends StatelessWidget {
   /// legible (etiqueta: fórmula) en vez del texto crudo con tabuladores.
   String get _paraCopiar {
     if (modo == Modo.derivada) return _bonito(texto);
+    final esPasos = modo == Modo.pasos || (modo == Modo.limite && texto.contains('\t'));
+    if (!esPasos) return texto;
     if (modo != Modo.pasos) return texto;
     final b = StringBuffer();
     for (final l in texto.split('\n')) {
@@ -951,6 +999,8 @@ class _TarjetaResultado extends StatelessWidget {
     final titulo = switch (modo) {
       Modo.derivada => 'Derivada',
       Modo.pasos => 'Resolución paso a paso',
+      Modo.limite when texto.contains('\t') => _cuerpoPasos(context, limite: true),
+      Modo.definicion || Modo.limite => _cuerpoDefinicion(context),
       Modo.definicion => 'Derivada por definición',
       Modo.limite => 'Límite',
     };
@@ -1077,7 +1127,7 @@ class _TarjetaResultado extends StatelessWidget {
   }
 
   // Cada línea: nivel \t tipo \t texto \t latex
-  Widget _cuerpoPasos(BuildContext context) {
+    Widget _cuerpoPasos(BuildContext context, {bool limite = false}) {
     final pasos = <Widget>[];
     String? finalTex;
 
@@ -1151,7 +1201,13 @@ class _TarjetaResultado extends StatelessWidget {
         ...pasos,
         if (finalTex != null) ...[
           const SizedBox(height: 16),
-          _respuestaTex(finalTex),
+          if (limite) ...[
+            Text('Resultado',
+                style: TextStyle(fontWeight: FontWeight.w700, color: /*COLOR_TITULO*/)),
+            const SizedBox(height: 8),
+            _cajaLimite(finalTex, borde: /*BORDE*/, fondo: /*FONDO*/, texto: /*TEXTO*/),
+          ] else
+            _respuestaTex(/* tus argumentos actuales */ finalTex),
         ],
       ],
     );
@@ -1172,7 +1228,24 @@ class _TarjetaResultado extends StatelessWidget {
     }
     final existe = !veredicto.contains('NO existe');
     final tabla = lineas.sublist(0, idx).join('\n').trim();
-
+        if (modo == Modo.limite && existe) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _cajaLimite(_texLimite(veredicto),
+              borde: /*BORDE*/, fondo: /*FONDO*/, texto: /*TEXTO*/),
+          if (motivo.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(motivo),
+          ],
+          const SizedBox(height: 16),
+          Text('Aproximación numérica',
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          _tablaMono(tabla),
+        ],
+      );
+    }
     // Verde si el límite existe, rojo institucional si no.
     final fondo = existe ? _Paleta.verde : _Paleta.rojo;
 
