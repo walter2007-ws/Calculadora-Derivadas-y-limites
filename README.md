@@ -11,6 +11,7 @@ Una calculadora simbólica y numérica orientada a estudiantes de cálculo difer
 ### Qué problema resuelve
 
 - Calcular la derivada simplificada de una función y mostrarla en notación matemática (LaTeX renderizado).
+- Simplificar expresiones trigonométricas aplicando identidades (pitagóricas, ángulo doble, cocientes, paridad e inversas), de modo que el resultado se presente en su forma más corta.
 - Mostrar la resolución de una derivada indicando la regla aplicada en cada paso (suma, producto, cociente, potencia, cadena, etc.).
 - Comprobar si una derivada existe en un punto mediante el cociente incremental con h tendiendo a 0.
 - Calcular límites en un punto (bilaterales o laterales) y en el infinito, indicando si el límite existe y por qué.
@@ -28,7 +29,7 @@ Servir como herramienta de apoyo y verificación para ejercicios de derivadas y 
 La aplicación se divide en dos capas:
 
 1. Capa de interfaz en Dart/Flutter (`lib/`): captura de la entrada, vista previa, selección de modo y presentación de resultados.
-2. Capa de cálculo en C++17 (`native/`): análisis léxico y sintáctico, evaluación, derivación, simplificación, generación de LaTeX y cálculo de límites. Se compila como la biblioteca compartida `libcalculo.so` y expone una API en C.
+2. Capa de cálculo en C++17 (`native/`): análisis léxico y sintáctico, evaluación, derivación, simplificación (algebraica y trigonométrica), generación de LaTeX y cálculo de límites. Se compila como la biblioteca compartida `libcalculo.so` y expone una API en C.
 
 La comunicación entre ambas se hace con `dart:ffi` y el paquete `ffi`. Las funciones nativas devuelven cadenas reservadas con `malloc`; Dart las lee y las libera con `calc_liberar`. Los errores se reportan devolviendo `nullptr` y guardando el mensaje, que se recupera con `calc_error`.
 
@@ -62,7 +63,8 @@ Espacio de nombres `calculo`. Los archivos compilados por `CMakeLists.txt` son:
 | `Parser.cpp` / `Parser_App.h` | Analizador sintáctico descendente recursivo que construye el árbol. |
 | `Evaluador.cpp` | Evalúa el árbol para un valor de `x`. |
 | `Derivada.cpp` | Derivación simbólica (`derivarCrudo`) y derivada simplificada (`derivar`). |
-| `Simplificador.cpp` | Plegado de constantes e identidades algebraicas (sumar 0, multiplicar por 1, etc.). |
+| `Simplificador.cpp` | Plegado de constantes e identidades algebraicas (sumar 0, multiplicar por 1, etc.). Al final de cada nodo delega en `simplificarTrig` para aplicar identidades trigonométricas. |
+| `Trigonometria.cpp` / `Trigonometria.h` | Identidades trigonométricas que reducen la expresión: pitagóricas, ángulo doble, cocientes `sin/cos`, paridad e inversas (ver la sección "Identidades trigonométricas"). |
 | `DerivadaPasos.cpp` | Genera la resolución paso a paso, indicando la regla aplicada. |
 | `DerivadaDefinicion.cpp` | Derivada por definición con h = 10^-k, k = 1..7, por ambos lados. |
 | `Limites.cpp` | Cálculo numérico de límites en un punto y en el infinito. |
@@ -96,11 +98,48 @@ Otros archivos de `native/`:
 3. **Análisis léxico (`Lexer`).** Normaliza símbolos Unicode (`²`, `³`, `⁴`, `×`, `·`, `÷`, signos menos tipográficos, `π`, `√`), pasa a minúsculas, convierte la coma decimal entre dígitos en punto, traduce alias de funciones (por ejemplo `sen` a `sin`, `tg` a `tan`) y genera tokens. Inserta el operador `*` cuando hay multiplicación implícita (`2x`, `3(x+1)`, `x sin(x)`).
 4. **Análisis sintáctico (`Parser`).** Construye el árbol con esta gramática, de menor a mayor precedencia: expresión (suma y resta), término (multiplicación y división), unario (signo), potencia (`^`) y primario (número, variable, función con paréntesis o expresión entre paréntesis). Ante errores lanza mensajes descriptivos, por ejemplo "Falta cerrar un parentesis ')'".
 5. **Cálculo.** Según el modo seleccionado:
-   - **Derivada:** `derivarCrudo` aplica las reglas de derivación sobre el árbol y `simplificar` reduce el resultado. Cubre suma, resta, signo, producto, cociente, potencia con exponente constante, con base constante y general (derivación logarítmica), y regla de la cadena para `sin`, `cos`, `tan`, `cot`, `asin`, `acos`, `atan`, `acot`, `ln`, `log` (base 10), `exp`, `sqrt` y `abs`.
-   - **Pasos:** `derivarConPasos` recorre el árbol y genera líneas con nivel, tipo (`paso`, `regla`, `final`), etiqueta y fórmula LaTeX: regla aplicada, partes identificadas, derivadas parciales, sustitución y simplificación. Las subexpresiones no triviales se derivan en niveles anidados.
+   - **Derivada:** `derivarCrudo` aplica las reglas de derivación sobre el árbol y `simplificar` reduce el resultado, incluyendo las identidades trigonométricas. Cubre suma, resta, signo, producto, cociente, potencia con exponente constante, con base constante y general (derivación logarítmica), y regla de la cadena para `sin`, `cos`, `tan`, `cot`, `asin`, `acos`, `atan`, `acot`, `ln`, `log` (base 10), `exp`, `sqrt` y `abs`.
+   - **Pasos:** `derivarConPasos` recorre el árbol y genera líneas con nivel, tipo (`paso`, `regla`, `final`), etiqueta y fórmula LaTeX: regla aplicada, partes identificadas, derivadas parciales, sustitución y simplificación. Las subexpresiones no triviales se derivan en niveles anidados. El paso "Simplificamos" refleja las identidades trigonométricas cuando se aplican.
    - **Definición:** evalúa el cociente incremental con h = 10^-k (k de 1 a 7) por la derecha y por la izquierda en el punto `x0`, y decide si ambos laterales convergen y coinciden.
    - **Límite:** si el punto es infinito, primero intenta `calc_limite_pasos` (procedimiento algebraico). Si la función no es un cociente de polinomios, esa función devuelve cadena vacía y se usa el cálculo numérico de `Limites.cpp`: sustitución directa más una tabla de aproximaciones. Para puntos finitos analiza los lados izquierdo y derecho con 8 puntos a distancia 10^-k; para infinito usa puntos 10^(2k) y, si la función desborda, una secuencia más lenta. Clasifica el resultado como finito, +∞, -∞, indefinido o inexistente, con una frase de motivo.
 6. **Presentación.** Dart recibe el texto devuelto y lo muestra en una tarjeta de resultado.
+
+### Identidades trigonométricas
+
+El módulo `Trigonometria.cpp` se ejecuta dentro de `simplificar`, una vez que los hijos de cada nodo ya están simplificados. Solo aplica identidades que acortan la expresión, por lo que el proceso siempre termina y no se generan ciclos. Si ninguna identidad aplica, el árbol queda exactamente igual que antes; el comportamiento para expresiones sin trigonometría no cambia.
+
+| Familia | Identidades |
+|---|---|
+| Pitagóricas | `sin²u + cos²u = 1` (con cualquier coeficiente común), `1 - sin²u = cos²u`, `1 - cos²u = sin²u`, `1 + tan²u = 1/cos²u`, `1 + cot²u = 1/sin²u` |
+| Ángulo doble | `cos²u - sin²u = cos(2u)`, `1 - 2sin²u = cos(2u)`, `2cos²u - 1 = cos(2u)`, `2·sin u·cos u = sin(2u)` |
+| Cocientes | `sin u / cos u = tan u`, `cos u / sin u = cot u`, y sus potencias (`sin²u / cos²u = tan²u`) y múltiplos (`2sin u / cos u = 2tan u`) |
+| Paridad | `sin(-u) = -sin u`, `cos(-u) = cos u`, `tan(-u) = -tan u`, `cot(-u) = -cot u`, `asin(-u) = -asin u`, `atan(-u) = -atan u` |
+| Inversas | `sin(asin u) = u`, `cos(acos u) = u`, `tan(atan u) = u`, `cot(acot u) = u` |
+
+Los valores notables (por ejemplo `sin(0)`, `cos(pi)`) no necesitan una regla propia: `simplificar` ya los resuelve al evaluar las funciones con argumento numérico.
+
+Ejemplos de simplificación:
+
+| Expresión | Resultado |
+|---|---|
+| `sin(x)^2 + cos(x)^2` | `1` |
+| `3*sin(x)^2 + 3*cos(x)^2` | `3` |
+| `1 - sin(x)^2` | `cos(x)^2` |
+| `cos(x)^2 - sin(x)^2` | `cos(2*x)` |
+| `1 - 2*sin(x)^2` | `cos(2*x)` |
+| `2*sin(x)*cos(x)` | `sin(2*x)` |
+| `sin(x)/cos(x)` | `tan(x)` |
+| `-sin(x)/cos(x)` | `-tan(x)` |
+| `1 + tan(x)^2` | `1/cos(x)^2` |
+| `tan(-2*x)` | `-tan(2*x)` |
+| `sin(asin(x/4))` | `x/4` |
+
+Detalles de funcionamiento:
+
+- Las sumas y restas se aplanan en una lista de términos (coeficiente por producto de factores), de modo que las identidades se reconocen aunque los términos estén en cualquier orden o anidados en varios niveles.
+- Los términos semejantes formados solo por funciones trigonométricas se combinan (por ejemplo, `cos²u - cos²u` pasa a `0`).
+- La construcción del doble ángulo absorbe el coeficiente numérico: el doble de `3x` se escribe `6x`, no `2*3x`.
+- Para evitar bucles, la recursión de simplificación tiene un límite de profundidad.
 
 ### Presentación de resultados
 
@@ -146,7 +185,8 @@ Al cambiar de modo con un resultado o error visible, la aplicación recalcula au
 |   |-- CMakeLists.txt       Define la biblioteca compartida "calculo" (C++17)
 |   |-- main.cpp             Programa de consola de pruebas (fuera de Android)
 |   |-- include/             Cabeceras (.h) del motor
-|   |-- src/                 Implementación: lexer, parser, derivadas, límites, LaTeX, API C
+|   |-- src/                 Implementación: lexer, parser, derivadas, simplificación,
+|   |                        trigonometría, límites, LaTeX, API C
 |   `-- lib/
 |       `-- json.hpp         Biblioteca JSON de terceros (usada por ClienteIA.cpp)
 |-- android/                 Proyecto Android (Gradle Kotlin DSL, integración CMake)
@@ -208,6 +248,8 @@ Generar un APK de lanzamiento:
 flutter build apk --release --dart-define=GEMINI_API_KEY=tu_clave
 ```
 
+El archivo resultante queda en `build/app/outputs/flutter-apk/app-release.apk`. Si se modifica el código nativo en `native/` (por ejemplo, al agregar un archivo `.cpp`), conviene ejecutar `flutter clean` antes de recompilar, y registrar el nuevo archivo en la lista de fuentes de `native/CMakeLists.txt`.
+
 ### Generar los íconos de la aplicación (opcional)
 
 ```bash
@@ -257,7 +299,7 @@ Las funciones siempre requieren paréntesis: `sin(x)`, no `sin x`.
 | `sqrt(x)` | Raíz cuadrada |
 | `arctg(x)` | Inversa trigonométrica con alias |
 
-El modo Pasos acepta las mismas expresiones y muestra la regla aplicada en cada nivel.
+El modo Pasos acepta las mismas expresiones y muestra la regla aplicada en cada nivel. Las expresiones trigonométricas se presentan ya simplificadas con las identidades descritas en la sección 3.
 
 ### Ejemplos en modo Definición
 
@@ -296,3 +338,6 @@ Para límites en el infinito de cocientes de polinomios, el resultado se calcula
 - Los límites numéricos y la derivada por definición son aproximaciones: no constituyen una demostración.
 - La derivada no admite una función cuya derivada no esté en la tabla de reglas implementada; en ese caso devuelve el error "No se como derivar la funcion".
 - El cliente de imágenes acepta los tipos `dominio` y `rango`, pero la aplicación no tiene modos de cálculo para ellos.
+- Las identidades trigonométricas se aplican solo a patrones exactos: los términos deben ser potencias o productos de funciones trigonométricas con el mismo argumento. Una expresión con factores adicionales, como `x*sin(x)*cos(x)`, no se transforma. El producto `sin(x)*cos(x)` con coeficiente 1 tampoco se convierte en `sin(2x)/2`, porque no resulta más corto; con coeficientes pares (2, 4, ...) sí.
+- Las identidades con funciones inversas, como `sin(asin(u)) = u`, solo son válidas donde `asin(u)` está definida (|u| <= 1). La simplificación no modifica el dominio que se calcule sobre la expresión original.
+- Al aplicarse una identidad, el orden de los términos de la suma puede cambiar (por ejemplo, las constantes pasan al final).
